@@ -1,0 +1,152 @@
+namespace: redis
+
+example-redis:
+  defines: runnable
+  inherits: redis/base
+  metadata:
+    name: Redis Component Example Server
+    description: |
+      Redis server used by the component example. It inherits the reusable Redis base component, keeps Redis private on the Monk network, and uses a separate connected health workload for local HTTP verification.
+    tags: redis, cache, key-value, example, local
+    website: https://redis.io/
+    source: https://github.com/redis/redis
+    publisher: monk.io
+    icon: https://cdn.icon-icons.com/icons2/2415/PNG/512/redis_original_wordmark_logo_icon_146369.png
+    private: false
+  variables:
+    storage-volume-name:
+      type: string
+      value: redis-example
+      description: Name of the Monk volume subdirectory used for persistent data in the component example.
+  services:
+    redis:
+      container: redis
+      port: <- $redis-port
+      protocol: tcp
+      description: Private Redis TCP endpoint used by the connected component-example health workload.
+
+example-health:
+  defines: runnable
+  metadata:
+    name: Redis Component Example Health
+    description: |
+      Local HTTP health workload for the Redis component example. It reads Redis connection details from Monk connections and returns HTTP 200 from /health only after Redis answers PING.
+    tags: redis, healthcheck, example, local
+    website: https://redis.io/
+    source: https://github.com/redis/redis
+    publisher: monk.io
+    icon: https://cdn.icon-icons.com/icons2/2415/PNG/512/redis_original_wordmark_logo_icon_146369.png
+    private: false
+  variables:
+    redis-host:
+      type: string
+      env: REDIS_HOST
+      value: <- connection-hostname("redis")
+      description: Redis hostname read from the Monk connection.
+    redis-port:
+      type: int
+      env: REDIS_PORT
+      value: <- connection-port("redis")
+      description: Redis port read from the Monk connection.
+    redis-password:
+      type: string
+      env: REDIS_PASSWORD
+      value: ""
+      description: Sensitive Redis AUTH password for the health probe. Empty matches the local component example; inheriting protected examples must set this with secret("redis-password") or another plain secret name.
+    health-port:
+      type: int
+      env: HEALTH_PORT
+      value: 8087
+      description: HTTP health service port inside the health container.
+    health-host-port:
+      type: int
+      value: 8097
+      description: Non-privileged host port published by the component example health endpoint.
+  containers:
+    health:
+      image: python
+      image-tag: 3.13-alpine
+      restart: unless-stopped
+      bash: |
+        python - <<'PY'
+        import os
+        import socket
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+
+        host = os.environ.get("REDIS_HOST", "127.0.0.1")
+        port = int(os.environ.get("REDIS_PORT", "6379"))
+        password = os.environ.get("REDIS_PASSWORD", "")
+        health_port = int(os.environ.get("HEALTH_PORT", "8087"))
+
+        def encode_command(*parts):
+            out = [f"*{len(parts)}\r\n".encode()]
+            for part in parts:
+                data = str(part).encode()
+                out.append(f"${len(data)}\r\n".encode())
+                out.append(data + b"\r\n")
+            return b"".join(out)
+
+        def ping_redis():
+            with socket.create_connection((host, port), timeout=2) as conn:
+                conn.settimeout(2)
+                if password:
+                    conn.sendall(encode_command("AUTH", password))
+                    auth = conn.recv(256)
+                    if not auth.startswith(b"+OK"):
+                        return False
+                conn.sendall(encode_command("PING"))
+                return conn.recv(256).startswith(b"+PONG")
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path != "/health":
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                try:
+                    ok = ping_redis()
+                except Exception:
+                    ok = False
+                self.send_response(200 if ok else 503)
+                self.send_header("content-type", "application/json")
+                self.end_headers()
+                self.wfile.write(b'{"status":"ok"}\n' if ok else b'{"status":"error"}\n')
+
+            def log_message(self, fmt, *args):
+                return
+
+        HTTPServer(("0.0.0.0", health_port), Handler).serve_forever()
+        PY
+  services:
+    health:
+      container: health
+      port: <- $health-port
+      protocol: tcp
+      publish: true
+      host-port: <- $health-host-port
+      description: Published local HTTP endpoint for component verification.
+  connections:
+    redis:
+      runnable: redis/example-redis
+      service: redis
+  depends:
+    wait-for:
+      runnables:
+        - redis/example-redis
+      timeout: 60
+
+example:
+  defines: process-group
+  metadata:
+    name: Redis Component Example
+    description: |
+      Component example that composes the reusable Redis base with a connected HTTP health workload for local verification.
+    tags: redis, cache, key-value, example, local
+    website: https://redis.io/
+    source: https://github.com/redis/redis
+    publisher: monk.io
+    icon: https://cdn.icon-icons.com/icons2/2415/PNG/512/redis_original_wordmark_logo_icon_146369.png
+    private: false
+  runnable-list:
+    - redis/example-redis
+    - redis/example-health

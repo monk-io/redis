@@ -1,0 +1,71 @@
+namespace: redis
+
+base:
+  defines: runnable
+  metadata:
+    name: Redis
+    description: |
+      Reusable Redis component for Monk application stacks. Redis is the runtime service itself and does not require any external backing database, queue, or cache package. Inherit this runnable from applications that need an internal Redis-compatible cache, data-structure server, pub/sub broker, queue, or vector/document query engine.
+    tags: redis, cache, key-value, database, pub-sub, queue, vector-search
+    website: https://redis.io/
+    source: https://github.com/redis/redis
+    publisher: monk.io
+    icon: https://cdn.icon-icons.com/icons2/2415/PNG/512/redis_original_wordmark_logo_icon_146369.png
+    private: false
+  variables:
+    redis-image-tag:
+      type: string
+      value: 8.0-alpine
+      description: Public Redis Docker image tag to run.
+    redis-port:
+      type: int
+      env: REDIS_PORT
+      value: 6379
+      description: Redis TCP port inside the container and Monk network.
+    redis-appendonly:
+      type: string
+      env: REDIS_APPENDONLY
+      value: "yes"
+      description: Whether Redis append-only persistence is enabled.
+    redis-protected-mode:
+      type: string
+      env: REDIS_PROTECTED_MODE
+      value: "no"
+      description: Redis protected-mode setting. Keep disabled for Monk network connections; use a password for protected deployments.
+    redis-password:
+      type: string
+      env: REDIS_PASSWORD
+      value: ""
+      description: Sensitive Redis AUTH password. Empty disables AUTH for private local/component use only; inheriting production templates must set this with secret("redis-password") or another plain secret name.
+    storage-volume-name:
+      type: string
+      value: redis
+      description: Name of the Monk volume subdirectory used for persistent Redis data.
+  containers:
+    redis:
+      image: redis
+      image-tag: <- $redis-image-tag
+      paths:
+        - <- `${volume-path}/${storage-volume-name}:/data`
+      restart: unless-stopped
+      bash: |
+        /bin/sh -ec '
+        set -- redis-server --port "$REDIS_PORT" --appendonly "$REDIS_APPENDONLY" --protected-mode "$REDIS_PROTECTED_MODE" --dir /data
+        if [ -n "${REDIS_PASSWORD:-}" ]; then
+          set -- "$@" --requirepass "$REDIS_PASSWORD"
+        fi
+        exec "$@"
+        '
+  services:
+    redis:
+      container: redis
+      port: <- $redis-port
+      protocol: tcp
+      description: Private Redis TCP endpoint for Monk connections.
+  checks:
+    readiness:
+      code: >-
+        exec("redis", "/bin/sh", "-c", "if [ -n \"$REDIS_PASSWORD\" ]; then redis-cli -p \"$REDIS_PORT\" -a \"$REDIS_PASSWORD\" --no-auth-warning ping; else redis-cli -p \"$REDIS_PORT\" ping; fi") contains?("PONG")
+      period: 5
+      initialDelay: 5
+      attempts: 12

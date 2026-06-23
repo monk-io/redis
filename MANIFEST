@@ -1,0 +1,5 @@
+LOAD redis.yaml
+LOAD redis-example.yaml
+LOAD redis-stack.yaml
+
+ENTRY redis/stack-local
