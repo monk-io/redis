@@ -19,10 +19,6 @@ stack:
       env: REDIS_PASSWORD
       value: <- random-uuid
       description: Sensitive Redis AUTH password. This stack generates an ephemeral password for self-contained deployment; inheriting production templates must set this with secret("redis-password") or another plain secret name.
-    storage-volume-name:
-      type: string
-      value: redis-stack
-      description: Name of the Monk volume subdirectory used for persistent data in the standalone stack.
   services:
     redis:
       container: redis
@@ -43,11 +39,6 @@ stack-local-redis:
     publisher: monk.io
     icon: https://cdn.icon-icons.com/icons2/2415/PNG/512/redis_original_wordmark_logo_icon_146369.png
     private: false
-  variables:
-    storage-volume-name:
-      type: string
-      value: redis-stack-local
-      description: Name of the Monk volume subdirectory used for persistent data in the local standalone flavor.
   services:
     redis:
       container: redis

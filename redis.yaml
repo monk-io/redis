@@ -37,16 +37,13 @@ base:
       env: REDIS_PASSWORD
       value: ""
       description: Sensitive Redis AUTH password. Empty disables AUTH for private local/component use only; inheriting production templates must set this with secret("redis-password") or another plain secret name.
-    storage-volume-name:
-      type: string
-      value: redis
-      description: Name of the Monk volume subdirectory used for persistent Redis data.
   containers:
     redis:
       image: redis
       image-tag: <- $redis-image-tag
-      paths:
-        - <- `${volume-path}/${storage-volume-name}:/data`
+      mounted-volumes:
+        redis-data:
+          path: /data
       restart: unless-stopped
       bash: |
         /bin/sh -ec '
@@ -56,6 +53,9 @@ base:
         fi
         exec "$@"
         '
+  volumes:
+    redis-data:
+      kind: local
   services:
     redis:
       container: redis
