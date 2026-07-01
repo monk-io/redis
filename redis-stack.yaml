@@ -143,7 +143,6 @@ stack-local-health:
       container: health
       port: <- $health-port
       protocol: tcp
-      publish: true
       host-port: <- $health-host-port
       description: Published local HTTP endpoint for standalone verification.
   connections:
